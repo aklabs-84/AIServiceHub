@@ -28,6 +28,7 @@ function serializeApp(app: AIApp, origin: string) {
     id: app.id,
     name: app.name,
     description: stripMarkdown(app.description),
+    descriptionMarkdown: app.description ?? '', // 상세 화면에서 제목·목록을 살려 보여 주는 원문
     category: app.category,
     tags: app.tags,
     thumbnailUrl: app.thumbnailUrl,
