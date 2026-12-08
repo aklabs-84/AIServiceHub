@@ -922,7 +922,12 @@ export default function AppDetailClient({
           <form onSubmit={handleSubmit} className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {/* Thumbnail Header */}
             <div className="relative group rounded-3xl overflow-hidden bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 shadow-xl">
-              <div className="relative w-full aspect-[21/9] sm:aspect-[24/9] bg-gray-100 dark:bg-gray-900 select-none">
+              <div
+                tabIndex={0}
+                onClick={(e) => e.currentTarget.focus()}
+                {...thumbUpload.dropProps}
+                className={`relative w-full min-h-56 aspect-[21/9] sm:aspect-[24/9] bg-gray-100 dark:bg-gray-900 select-none outline-none focus:ring-4 focus:ring-inset focus:ring-blue-500 ${thumbUpload.dragOver ? 'ring-4 ring-inset ring-blue-400' : ''}`}
+              >
                 {previewUrl && !previewError ? (
                   <Image
                     src={previewImageSrc}
@@ -934,13 +939,30 @@ export default function AppDetailClient({
                     unoptimized
                   />
                 ) : (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 gap-3">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pb-16 text-gray-500 dark:text-gray-400 gap-3">
                     <div className="w-16 h-16 rounded-2xl bg-gray-50 dark:bg-gray-800 flex items-center justify-center border-2 border-dashed border-gray-200 dark:border-gray-700">
                       <FaPlus className="text-xl opacity-50" />
                     </div>
-                    <span className="text-sm font-medium">이미지를 끌어다 놓거나, 클릭 후 붙여넣기(Ctrl/⌘+V) 하거나, URL을 입력하세요</span>
+                    <span className="text-sm font-medium">이미지를 끌어다 놓거나, 클릭 후 붙여넣기(Ctrl/⌘+V) 하거나, 아래 버튼으로 파일을 고르세요</span>
                   </div>
                 )}
+                <div className="absolute inset-x-0 bottom-4 flex flex-col items-center gap-2 px-4">
+                  {thumbUpload.error && <p className="px-3 py-1 rounded-lg bg-white text-sm text-red-600">{thumbUpload.error}</p>}
+                  <label className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer shadow-lg focus-within:ring-2 focus-within:ring-blue-300">
+                    {thumbUpload.uploading ? '이미지 올리는 중…' : previewUrl && !previewError ? '이미지 바꾸기' : '이미지 파일 선택'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="sr-only"
+                      disabled={thumbUpload.uploading}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) void thumbUpload.handleFile(file);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
             </div>
 

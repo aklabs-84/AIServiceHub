@@ -105,6 +105,7 @@ export function useImagePasteUpload(onUploaded: (url: string) => void) {
     uploading,
     dragOver,
     error,
+    handleFile, // "파일 선택" 버튼에서 고른 이미지 올리기
     dropProps: { onPaste, onDragOver, onDragLeave, onDrop },
   };
 }
