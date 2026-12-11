@@ -42,7 +42,21 @@ export default function AppsClient({ initialApps, initialCollections = [] }: App
   const { user } = useAuth();
   const { isActive: hasOneTimeAccess } = useOneTimeAccess();
   const listTopRef = useRef<HTMLDivElement | null>(null);
-  const isFirstMount = useRef(true);
+  const prevPage = useRef(currentPage);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 목록 구역 제목이 고정 헤더 바로 아래에 오도록 이동
+  const scrollToList = useCallback((behavior: ScrollBehavior = 'auto') => {
+    const node = listTopRef.current;
+    if (!node) return;
+    const targetTop = node.getBoundingClientRect().top + window.scrollY - 96;
+    window.scrollTo({ top: Math.max(0, targetTop), behavior });
+  }, []);
+
+  const goToSearch = () => {
+    searchInputRef.current?.focus({ preventScroll: true });
+    scrollToList('smooth');
+  };
 
   useEffect(() => { setApps(initialApps); }, [initialApps]);
   useEffect(() => { setSearchInput(searchTerm); }, [searchTerm]);
@@ -146,25 +160,29 @@ export default function AppsClient({ initialApps, initialCollections = [] }: App
     if (totalPages > 0 && currentPage > totalPages) onPageChange(totalPages);
   }, [totalPages, currentPage]);
 
+  // 처음 들어올 때는 무조건 최상단으로 이동 (Next.js 스크롤 복원 방지)
   useLayoutEffect(() => {
-    // 초기 마운트 시에는 무조건 최상단으로 이동 (Next.js 스크롤 복원 방지)
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      window.scrollTo({ top: 0 });
-      return;
-    }
-    const node = listTopRef.current;
-    if (!node) return;
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  useLayoutEffect(() => {
+    if (prevPage.current === currentPage) return;
+    prevPage.current = currentPage;
     const active = document.activeElement;
-    if (active instanceof HTMLElement) active.blur();
-    const scrollToTop = () => {
-      const targetTop = node.getBoundingClientRect().top + window.scrollY - 80;
-      window.scrollTo({ top: Math.max(0, targetTop), behavior: 'auto' });
-    };
-    scrollToTop();
-    const timeoutId = window.setTimeout(scrollToTop, 80);
+    // 검색어를 치는 중에는 입력을 끊지 않는다
+    if (active instanceof HTMLElement && active !== searchInputRef.current) active.blur();
+    scrollToList();
+    const timeoutId = window.setTimeout(scrollToList, 80);
     return () => window.clearTimeout(timeoutId);
   }, [currentPage]);
+
+  // 검색·필터를 켜고 끌 때 위쪽 배너·컬렉션이 숨거나 나타나도 검색 위치가 밀리지 않게 한다
+  const wasFiltered = useRef(isFiltered);
+  useLayoutEffect(() => {
+    if (wasFiltered.current === isFiltered) return;
+    wasFiltered.current = isFiltered;
+    scrollToList();
+  }, [isFiltered, scrollToList]);
 
   const clearAllFilters = () => {
     updateParams({ category: null, search: null, tag: null, pricing: null, page: '1' });
@@ -204,6 +222,14 @@ export default function AppsClient({ initialApps, initialCollections = [] }: App
                       <FaPlus className="text-xs" />
                       내 앱 등록하기
                     </Link>
+                    <button
+                      type="button"
+                      onClick={goToSearch}
+                      className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-white/10 border border-white/30 text-white text-sm sm:text-base font-black hover:bg-white/20 transition-all active:scale-95"
+                    >
+                      <FaSearch className="text-xs" />
+                      앱 찾기
+                    </button>
                     <div className="hidden lg:flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 text-white text-sm font-bold">
                       <FaRocket className="text-blue-300" />
                       <span>{visibleApps.length}개의 혁신적인 앱</span>
@@ -224,135 +250,6 @@ export default function AppsClient({ initialApps, initialCollections = [] }: App
             </div>
           </div>
         </section>
-      )}
-
-      {/* [Sticky Combined Navigation] */}
-      <div
-        className="sticky top-0 z-40 bg-white/80 dark:bg-gray-950/80 backdrop-blur-xl border-b border-gray-100 dark:border-gray-800 transition-all duration-300 shadow-sm"
-      >
-        <div className="container mx-auto px-4 sm:px-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-3 sm:py-4">
-            
-            {/* Search + Category integration row */}
-            <div className="flex items-center flex-1 gap-4 overflow-hidden">
-               {/* Search bar */}
-               <div className="relative flex-none w-full sm:w-64 lg:w-80 group">
-                  <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs transition-colors group-focus-within:text-blue-500" />
-                  <input
-                    value={searchInput}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setSearchInput(next);
-                      if (composingRef.current) return;
-                      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
-                      searchDebounceRef.current = window.setTimeout(() => commitSearch(next), 250);
-                    }}
-                    onCompositionStart={() => { composingRef.current = true; }}
-                    onCompositionEnd={(e) => {
-                      composingRef.current = false;
-                      const next = e.currentTarget.value;
-                      setSearchInput(next);
-                      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
-                      commitSearch(next);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
-                        commitSearch(searchInput);
-                      }
-                    }}
-                    placeholder="앱 이름, 설명 검색..."
-                    className="w-full pl-9 pr-4 py-2.5 text-sm rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-400/50 focus:border-blue-400 transition-all font-medium"
-                  />
-               </div>
-
-               {/* Category Badges (Horizontal scroll) */}
-               <div 
-                 className="flex-1 flex gap-1.5 overflow-x-auto no-scrollbar scroll-smooth"
-                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' } as CSSProperties}
-               >
-                 <button
-                   onClick={() => onCategoryChange('all')}
-                   className={`flex-none px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                     selectedCategory === 'all'
-                       ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-md'
-                       : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-100 dark:border-gray-700'
-                   }`}
-                 >
-                   ALL
-                 </button>
-                 {categories.map((category) => {
-                   const Icon = category.icon;
-                   const isActive = selectedCategory === category.value;
-                   return (
-                     <button
-                       key={category.value}
-                       onClick={() => onCategoryChange(category.value)}
-                       className={`flex-none flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black transition-all ${
-                         isActive
-                           ? `${category.color} text-white shadow-md active:scale-95`
-                           : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-100 dark:border-gray-700'
-                       }`}
-                     >
-                       <Icon className="text-[10px]" />
-                       {category.label}
-                     </button>
-                   );
-                 })}
-               </div>
-            </div>
-
-            {/* Mobile-only divider line if needed or Register button */}
-            <div className="hidden sm:flex items-center gap-2 pl-4 border-l border-gray-100 dark:border-gray-800">
-               <Link
-                href="/apps/new"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 dark:bg-blue-600 text-white text-xs font-black hover:bg-black dark:hover:bg-blue-700 transition-all shadow-sm active:scale-95"
-               >
-                 <FaPlus className="text-[10px]" />
-                 <span>APP 등록</span>
-               </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* [Active Filter Chips] */}
-      {isFiltered && (
-        <div className="bg-gray-50/50 dark:bg-gray-900/30 border-b border-gray-100 dark:border-gray-800">
-          <div className="container mx-auto px-4 sm:px-6 py-3 flex items-center flex-wrap gap-2">
-            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-1">ACTIVE FILTERS:</span>
-            {selectedCategory !== 'all' && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[11px] font-black shadow-sm">
-                {getCategoryInfo(selectedCategory as AppCategory, categories).label}
-                <button onClick={() => onCategoryChange('all')} className="hover:text-blue-900 bg-white/20 rounded-full p-0.5">
-                  <FaTimes className="text-[8px]" />
-                </button>
-              </span>
-            )}
-            {searchTerm && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-[11px] font-black">
-                &ldquo;{searchTerm}&rdquo;
-                <button onClick={() => { commitSearch(''); setSearchInput(''); }} className="hover:text-gray-900 bg-white/20 rounded-full p-0.5">
-                  <FaTimes className="text-[8px]" />
-                </button>
-              </span>
-            )}
-            {selectedTag && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[11px] font-black">
-                #{selectedTag}
-                <button onClick={() => onTagChange(null)} className="hover:text-purple-900 bg-white/20 rounded-full p-0.5">
-                  <FaTimes className="text-[8px]" />
-                </button>
-              </span>
-            )}
-            <button
-              onClick={clearAllFilters}
-              className="ml-auto text-[11px] font-black text-blue-600 hover:text-blue-800 transition-colors"
-            >
-              RESET ALL
-            </button>
-          </div>
-        </div>
       )}
 
       {/* [Sections] */}
@@ -465,12 +362,11 @@ export default function AppsClient({ initialApps, initialCollections = [] }: App
           <div className="container mx-auto px-4 sm:px-6">
             <div ref={listTopRef} />
             
-            {/* Exploration Header with Tags */}
-            <div className="mb-10">
+            {/* Exploration Header */}
                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-8">
                   <div className="flex flex-col gap-1.5">
                      <h2 className="text-2xl sm:text-3xl font-black text-gray-950 dark:text-white tracking-tighter">
-                        {isFiltered ? '검색 결과' : 'AI 전용 앱 탐색'}
+                        {isFiltered ? '검색 결과' : '전체 앱 탐색'}
                         <span className="ml-3 text-sm sm:text-lg font-black text-blue-500 opacity-60">
                           ({filteredApps.length})
                         </span>
@@ -480,7 +376,126 @@ export default function AppsClient({ initialApps, initialCollections = [] }: App
                         <p className="text-xs sm:text-sm font-bold text-gray-400">다양한 태그와 카테고리로 필터링해보세요</p>
                      </div>
                   </div>
+                  <Link
+                    href="/apps/new"
+                    className="hidden sm:inline-flex self-start sm:self-auto items-center gap-2 px-4 py-2 rounded-xl bg-gray-900 dark:bg-blue-600 text-white text-xs font-black hover:bg-black dark:hover:bg-blue-700 transition-all shadow-sm active:scale-95"
+                  >
+                    <FaPlus className="text-[10px]" />
+                    <span>APP 등록</span>
+                  </Link>
                </div>
+
+            {/* 검색 + 카테고리: 목록을 내리는 동안 헤더 아래에 붙어 따라온다 */}
+            <div className="sticky top-16 md:top-20 z-40 -mx-4 px-4 sm:-mx-6 sm:px-6 py-3 mb-3 bg-white/90 dark:bg-gray-950/90 backdrop-blur-xl">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4">
+               {/* Search bar */}
+               <div className="relative flex-none w-full lg:w-80 group">
+                  <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs transition-colors group-focus-within:text-blue-500" />
+                  <input
+                    ref={searchInputRef}
+                    value={searchInput}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setSearchInput(next);
+                      if (composingRef.current) return;
+                      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+                      searchDebounceRef.current = window.setTimeout(() => commitSearch(next), 250);
+                    }}
+                    onCompositionStart={() => { composingRef.current = true; }}
+                    onCompositionEnd={(e) => {
+                      composingRef.current = false;
+                      const next = e.currentTarget.value;
+                      setSearchInput(next);
+                      if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+                      commitSearch(next);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        if (searchDebounceRef.current) window.clearTimeout(searchDebounceRef.current);
+                        commitSearch(searchInput);
+                      }
+                    }}
+                    placeholder="앱 이름, 설명 검색..."
+                    className="w-full pl-9 pr-4 py-2.5 text-sm rounded-2xl border border-gray-200 dark:border-gray-800 bg-gray-50/50 dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-400/50 focus:border-blue-400 transition-all font-medium"
+                  />
+               </div>
+
+               {/* Category Badges (Horizontal scroll) */}
+               <div 
+                 className="w-full lg:w-auto lg:flex-1 min-w-0 flex gap-1.5 overflow-x-auto no-scrollbar scroll-smooth"
+                 style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' } as CSSProperties}
+               >
+                 <button
+                   onClick={() => onCategoryChange('all')}
+                   className={`flex-none px-4 py-2 rounded-xl text-xs font-black transition-all ${
+                     selectedCategory === 'all'
+                       ? 'bg-gray-900 dark:bg-white text-white dark:text-gray-900 shadow-md'
+                       : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-100 dark:border-gray-700'
+                   }`}
+                 >
+                   ALL
+                 </button>
+                 {categories.map((category) => {
+                   const Icon = category.icon;
+                   const isActive = selectedCategory === category.value;
+                   return (
+                     <button
+                       key={category.value}
+                       onClick={() => onCategoryChange(category.value)}
+                       className={`flex-none flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black transition-all ${
+                         isActive
+                           ? `${category.color} text-white shadow-md active:scale-95`
+                           : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-700 border border-gray-100 dark:border-gray-700'
+                       }`}
+                     >
+                       <Icon className="text-[10px]" />
+                       {category.label}
+                     </button>
+                   );
+                 })}
+               </div>
+              </div>
+            </div>
+
+            {/* [Active Filter Chips] */}
+      {isFiltered && (
+        <div className="flex items-center flex-wrap gap-2 mb-3">
+            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest mr-1">ACTIVE FILTERS:</span>
+            {selectedCategory !== 'all' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-[11px] font-black shadow-sm">
+                {getCategoryInfo(selectedCategory as AppCategory, categories).label}
+                <button onClick={() => onCategoryChange('all')} className="hover:text-blue-900 bg-white/20 rounded-full p-0.5">
+                  <FaTimes className="text-[8px]" />
+                </button>
+              </span>
+            )}
+            {searchTerm && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 text-[11px] font-black">
+                &ldquo;{searchTerm}&rdquo;
+                <button onClick={() => { commitSearch(''); setSearchInput(''); }} className="hover:text-gray-900 bg-white/20 rounded-full p-0.5">
+                  <FaTimes className="text-[8px]" />
+                </button>
+              </span>
+            )}
+            {selectedTag && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-[11px] font-black">
+                #{selectedTag}
+                <button onClick={() => onTagChange(null)} className="hover:text-purple-900 bg-white/20 rounded-full p-0.5">
+                  <FaTimes className="text-[8px]" />
+                </button>
+              </span>
+            )}
+            <button
+              onClick={clearAllFilters}
+              className="ml-auto text-[11px] font-black text-blue-600 hover:text-blue-800 transition-colors"
+            >
+              RESET ALL
+            </button>
+        </div>
+      )}
+
+            {/* 가격 · 태그 */}
+            <div className="mb-10">
 
                {/* 무료/유료 필터 */}
                <div className="flex items-center gap-2 mb-3">
